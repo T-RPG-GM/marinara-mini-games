@@ -3,7 +3,7 @@
   "version": 1,
   "config": {
     "name": "Mini Games",
-    "version": "1.2.0",
+    "version": "1.2.1",
     "description": "캐릭터와 메신저처럼 수다 떨면서 같이 하는 미니게임(오목·조커뽑기·원카드·숫자 야구·섯다·맞고·고스톱·숫자 타일·리치 마작). 화투 그림: 위키미디어 공용 \"SVG Hwatu\"(Spenĉjo, CC BY-SA 4.0), 마작패: FluffyStuff(CC0). https://github.com/T-RPG-GM/marinara-mini-games",
     "runtime": "client",
     "capabilities": [
