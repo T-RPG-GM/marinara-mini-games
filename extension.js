@@ -2064,7 +2064,7 @@ function finishIfOver() {
   const winners = aiSeats().filter((s) => r.winners.includes(s));
   const losers = aiSeats().filter((s) => r.losers.includes(s));
   const speakers = [...new Set([winners.length ? pick1(winners) : null, losers.length ? pick1(losers) : null].filter((s) => s != null))];
-  for (const seat of speakers) S.queue.push({ seat, task: `게임이 끝났다: ${text}. 결과에 반응해라.` });
+  for (const seat of speakers) S.queue.push({ seat, light: true, task: `게임이 끝났다: ${text}. 결과에 반응해라.` });
 }
 
 function handleEvents(events) {
@@ -2130,7 +2130,7 @@ async function pump() {
         continue;
       }
       if (watching && session.pendingReact && !session.talked) {
-        session.queue.push(session.pendingReact);
+        session.queue.push({ ...session.pendingReact, light: true });
         session.pendingReact = null;
         continue;
       }
@@ -2164,7 +2164,7 @@ function queueTurnReaction() {
       }
     }
   }
-  if (req) S.queue.push(req);
+  if (req) S.queue.push({ ...req, light: true });
   if (S.kind === "tiles" && S.teams) askTeammateIdea();
 }
 
@@ -2277,7 +2277,7 @@ async function speak(req) {
   const session = S;
   let out;
   try {
-    out = await ask(req.seat, req.task, null);
+    out = await ask(req.seat, req.task, null, !!req.light);
   } catch (e) {
     if (S === session) { session.lastFailed = req; addLog("error", shortError(e.message)); }
     return;
@@ -2306,7 +2306,7 @@ function chainBanter(req, lines) {
   else if (Math.random() < (depth === 0 ? 0.6 : 0.35)) next = pick1(others);
   if (next == null) return;
   S.queue.push({
-    seat: next, depth: depth + 1, reply: req.reply,
+    seat: next, depth: depth + 1, reply: req.reply, light: true,
     task: `방금 단톡방에서 ${nm[req.seat]}이(가) 말했다: "${said.slice(0, 200)}". 끼어들고 싶으면 자연스럽게 받아쳐라(편들기, 놀리기, 딴지, 맞장구, 화제 돌리기 등). 굳이 할 말이 없으면 빈 목록.`,
   });
 }
@@ -2355,7 +2355,8 @@ function shortError(message) {
 }
 
 // ---------- 프롬프트 ----------
-function systemPromptFor(seat) {
+/** light: 짧은 수다(받아치기·게임 반응·결과 반응)용으로 카드와 대화를 줄인다 — 토큰 절약. */
+function systemPromptFor(seat, light = false) {
   const P = S.players;
   const ch = P[seat];
   const me = P[0];
@@ -2364,8 +2365,8 @@ function systemPromptFor(seat) {
   const f = (t) => fill(t, ch.name, me.name).trim();
   const cut = (t, n) => (t.length > n ? t.slice(0, n) + "…" : t);
   const card = [
-    ["설명", ch.d.description, solo ? 6000 : 3500], ["성격", ch.d.personality, 2000],
-    ["상황", ch.d.scenario, solo ? 2500 : 1000], ["대화 예시", ch.d.mes_example, solo ? 2500 : 1000],
+    ["설명", ch.d.description, light ? 1200 : solo ? 6000 : 3500], ["성격", ch.d.personality, light ? 600 : 2000],
+    ["상황", ch.d.scenario, light ? 300 : solo ? 2500 : 1000], ["대화 예시", ch.d.mes_example, light ? 800 : solo ? 2500 : 1000],
   ].map(([k, v, n]) => [k, cut(f(v), n)]).filter(([, v]) => v);
   const rel = S.rel?.get(seat) ?? [];
   const mates = S.teams ? P.filter((_, i) => i !== seat && S.teams[i] === S.teams[seat]).map((x) => x.name) : [];
@@ -2378,7 +2379,7 @@ function systemPromptFor(seat) {
     "",
     `# ${ch.name}`,
     ...card.map(([k, v]) => `## ${k}\n${v}`),
-    ...(me.d?.description ? ["", `# ${me.name} (사용자)`, cut(f(me.d.description), 1200)] : []),
+    ...(me.d?.description ? ["", `# ${me.name} (사용자)`, cut(f(me.d.description), light ? 400 : 1200)] : []),
     ...(rel.length ? ["", "# 관계 (기억 서재)", ...rel.map((l) => `- ${l}`)] : []),
     ...(others.length ? ["", "# 같이 하는 사람", ...others.map((o) => `- ${o.name}`)] : []),
     ...(S.teams ? ["", "# 팀전",
@@ -2397,7 +2398,7 @@ function systemPromptFor(seat) {
   ].join("\n");
 }
 
-function contextFor(seat, task, cands) {
+function contextFor(seat, task, cands, light = false) {
   const g = S.data.game;
   const nm = names();
   const rec = S.data.rec;
@@ -2409,8 +2410,8 @@ function contextFor(seat, task, cands) {
   ];
   const secret = S.M.privateText(g, seat, nm);
   if (secret) lines.push("", "[너만 아는 정보]", secret);
-  if (g.feed?.length) lines.push("", "[최근 진행]", ...g.feed.slice(-8));
-  const recent = S.data.log.filter((e) => e.t !== "error" && (e.team === undefined || e.team === mine)).slice(-30);
+  if (g.feed?.length) lines.push("", "[최근 진행]", ...g.feed.slice(light ? -4 : -8));
+  const recent = S.data.log.filter((e) => e.t !== "error" && (e.team === undefined || e.team === mine)).slice(light ? -12 : -30);
   if (recent.length) {
     lines.push("", "[대화]");
     for (const e of recent) {
@@ -2463,14 +2464,14 @@ async function rawCall(connectionId, messages) {
   }
 }
 
-async function ask(seat, task, cands) {
+async function ask(seat, task, cands, light = false) {
   const session = S;
   session.speaking = seat;
   refresh();
   try {
     return parseReply(await rawCall(session.connectionId, [
-      { role: "system", content: systemPromptFor(seat) },
-      { role: "user", content: contextFor(seat, task, cands) },
+      { role: "system", content: systemPromptFor(seat, light) },
+      { role: "user", content: contextFor(seat, task, cands, light) },
     ]));
   } finally {
     session.speaking = null;

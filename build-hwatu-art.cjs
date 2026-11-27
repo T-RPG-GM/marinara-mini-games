@@ -52,7 +52,9 @@ for (const [id, file] of Object.entries(map)) {
   const min = minify(svg);
   raw += svg.length;
   small += min.length;
-  out[id] = `data:image/svg+xml;base64,${Buffer.from(min).toString("base64")}`;
+  // base64보다 25%쯤 작은 일반 문자열 data URI. 따옴표는 작은따옴표로 바꿔(가능할 때) JS 문자열 이스케이프도 줄인다.
+  const quoted = min.includes("'") ? min.replace(/"/g, "%22") : min.replace(/"/g, "'");
+  out[id] = `data:image/svg+xml,${quoted.replace(/%(?!22)/g, "%25").replace(/#/g, "%23").replace(/</g, "%3C").replace(/>/g, "%3E").replace(/[\r\n\t]+/g, " ")}`;
 }
 if (Object.keys(out).length !== 48) throw new Error(`카드 수가 48이 아님: ${Object.keys(out).length}`);
 const js = `// 화투 그림: 위키미디어 공용 "SVG Hwatu" — Spenĉjo(Louie Mantia의 하나후다 그림 바탕), CC BY-SA 4.0.
