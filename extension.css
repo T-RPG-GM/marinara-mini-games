@@ -569,9 +569,17 @@ button.mmg-card:not(:disabled):hover { transform: translateY(-6px); }
   .mmg-pick, .mmg-ticket { flex: none; }
   .mmg-grid { grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); max-height: 44vh; }
   .mmg-play { display: flex; flex-direction: column; }
-  .mmg-board-pane { flex: none; height: 60%; padding: 12px 16px; }
+  .mmg-board-pane { flex: none; height: 68%; padding: 8px 10px; }
+  /* 판이 짧아도 안의 것들이 줄어들어 겹치지 않게: 넘치면 판 안에서 스크롤 */
+  .mmg-table { margin-top: 8px; padding: 10px; overflow-y: auto; }
+  .mmg-table > * { flex-shrink: 0; }
+  .mmg-table > .mmg-center { flex: 1 0 auto; }
+  .mmg-suits { position: fixed; z-index: 5; }
+  .mmg-seats { flex-wrap: nowrap; gap: 6px; }
+  .mmg-seat { flex: 1 1 0; min-width: 0; padding: 6px 4px; }
+  .mmg-seat-img { width: 34px; height: 34px; }
+  .mmg-seat-sub { letter-spacing: 0.3px; text-align: center; }
   .mmg-card { width: 46px; height: 68px; }
-  .mmg-seat { min-width: 76px; }
   .mmg-split { display: none; }
   .mmg-chat { flex: 1; border-top: 2px solid var(--ink); }
 }
@@ -839,8 +847,6 @@ button.mmg-mj:disabled { cursor: default; filter: brightness(0.82); }
 
 /* 마작 — 휴대폰: 상대 뒷면 패는 숨기고(버림패·울기만), 내 손패는 7장씩 두 줄로 크게 */
 @media (max-width: 820px) {
-  .mmg-board-pane:has(.mmg-mj-seats) { height: 68%; padding: 8px 10px; }
-  .mmg-table:has(.mmg-mj-seats) { margin-top: 8px; padding: 8px; overflow-y: auto; }
   .mmg-mj-seats { gap: 4px; }
   .mmg-mj-seat { padding: 5px; border-radius: 10px; }
   .mmg-mj-seat .mmg-hw-seat-head { gap: 5px; }
@@ -854,4 +860,14 @@ button.mmg-mj:disabled { cursor: default; filter: brightness(0.82); }
   .mmg-mj-hand > .mmg-mj { width: calc((100% - 12px) / 7); max-width: 48px; }
   .mmg-mj.is-drawn { margin-left: 0; }
   .mmg-mj.is-drawn:not(.is-riichi-ok) { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9), 0 2px 0 rgba(0, 0, 0, 0.35); }
+}
+
+/* 화투 — 휴대폰: 손패는 한 줄에 조금 겹쳐(10장도 들어가게), 바닥 패는 조금 작게 */
+@media (max-width: 820px) {
+  .mmg-hw-hand .mmg-hw.has-art { width: 52px; height: 85px; }
+  .mmg-hw-hand .mmg-hw.has-art + .mmg-hw.has-art { margin-left: -22px; }
+  .mmg-hw-table .mmg-hw.has-art:not(.is-mini):not(.is-small) { width: 40px; height: 65px; }
+  .mmg-hw-pile .mmg-hw.has-art + .mmg-hw.has-art { margin-left: -26px; }
+  .mmg-hw-seat-head .mmg-seat-img { width: 28px; height: 28px; }
+  .mmg-sd-mine { gap: 10px; }
 }
