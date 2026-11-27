@@ -1259,6 +1259,677 @@ function tlOptions(g, p, difficulty) {
   out.push({ id: "C", action: "draw", label: best ? "안 내고 모아두기 (한 장 가져옴)" : "낼 게 없어서 한 장 가져오기" });
   return out;
 }
+// ---------- 리치 마작 ----------
+// 패 id 0~135, 종류 = id >> 2 (0~8 만, 9~17 통, 18~26 삭, 27 동 28 남 29 서 30 북, 31 백 32 발 33 중).
+const MJ_HONOR_NAME = ["동", "남", "서", "북", "백", "발", "중"];
+const mjK = (t) => t >> 2;
+const mjHonor = (k) => k >= 27;
+const mjTerminal = (k) => k < 27 && (k % 9 === 0 || k % 9 === 8);
+const mjYaochu = (k) => mjHonor(k) || mjTerminal(k);
+const mjDragon = (k) => k >= 31;
+const mjName = (k) => (k < 27 ? `${(k % 9) + 1}${"만통삭"[Math.floor(k / 9)]}` : MJ_HONOR_NAME[k - 27]);
+const mjCounts = (tiles) => { const c = new Array(34).fill(0); for (const t of tiles) c[mjK(t)]++; return c; };
+const mjSortTiles = (tiles) => [...tiles].sort((a, b) => a - b);
+/** 도라 표시패 → 도라 종류. */
+function mjDoraOf(ind) {
+  const k = mjK(ind);
+  if (k < 27) return k - (k % 9) + ((k % 9) + 1) % 9;
+  if (k <= 30) return 27 + ((k - 27 + 1) % 4);
+  return 31 + ((k - 31 + 1) % 3);
+}
+
+// ---- 샹텐(완성까지 남은 수) ----
+const mjShanCache = new Map();
+function mjShantenStd(c, called) {
+  const key = c.join("") + called;
+  const hit = mjShanCache.get(key);
+  if (hit !== undefined) return hit;
+  let best = 8;
+  const dfs = (i, m, t, p) => {
+    while (i < 34 && !c[i]) i++;
+    if (i >= 34) {
+      const tt = Math.min(t, 4 - m);
+      const s = 8 - 2 * m - tt - p;
+      if (s < best) best = s;
+      return;
+    }
+    if (c[i] >= 3) { c[i] -= 3; dfs(i, m + 1, t, p); c[i] += 3; }
+    if (i < 27 && i % 9 <= 6 && c[i + 1] && c[i + 2]) { c[i]--; c[i + 1]--; c[i + 2]--; dfs(i, m + 1, t, p); c[i]++; c[i + 1]++; c[i + 2]++; }
+    if (!p && c[i] >= 2) { c[i] -= 2; dfs(i, m, t, 1); c[i] += 2; }
+    if (m + t < 4) {
+      if (c[i] >= 2) { c[i] -= 2; dfs(i, m, t + 1, p); c[i] += 2; }
+      if (i < 27 && i % 9 <= 7 && c[i + 1]) { c[i]--; c[i + 1]--; dfs(i, m, t + 1, p); c[i]++; c[i + 1]++; }
+      if (i < 27 && i % 9 <= 6 && c[i + 2]) { c[i]--; c[i + 2]--; dfs(i, m, t + 1, p); c[i]++; c[i + 2]++; }
+    }
+    c[i]--; dfs(i, m, t, p); c[i]++;
+  };
+  dfs(0, called, 0, 0);
+  if (mjShanCache.size > 200000) mjShanCache.clear();
+  mjShanCache.set(key, best);
+  return best;
+}
+function mjShantenChiitoi(c) {
+  let pairs = 0, kinds = 0;
+  for (const v of c) { if (v) kinds++; if (v >= 2) pairs++; }
+  return 6 - pairs + Math.max(0, 7 - kinds);
+}
+function mjShantenKokushi(c) {
+  let kinds = 0, pair = 0;
+  for (let k = 0; k < 34; k++) if (mjYaochu(k) && c[k]) { kinds++; if (c[k] >= 2) pair = 1; }
+  return 13 - kinds - pair;
+}
+function mjShanten(c, called) {
+  let s = mjShantenStd(c, called);
+  if (!called) s = Math.min(s, mjShantenChiitoi(c), mjShantenKokushi(c));
+  return s;
+}
+/** 13장(+울음) 손패의 대기 종류들. */
+function mjWaits(c, called) {
+  const out = [];
+  for (let k = 0; k < 34; k++) {
+    if (c[k] >= 4) continue;
+    c[k]++;
+    if (mjShanten(c, called) === -1) out.push(k);
+    c[k]--;
+  }
+  return out;
+}
+
+// ---- 화료형 분해(머리 + 몸통) ----
+function mjDecompose(c) {
+  const res = [];
+  const sets = [];
+  const rec = (i, pair) => {
+    while (i < 34 && !c[i]) i++;
+    if (i >= 34) { res.push({ pair, sets: sets.map((x) => ({ ...x })) }); return; }
+    if (c[i] >= 3) { c[i] -= 3; sets.push({ type: "trip", k: i }); rec(i, pair); sets.pop(); c[i] += 3; }
+    if (i < 27 && i % 9 <= 6 && c[i + 1] && c[i + 2]) {
+      c[i]--; c[i + 1]--; c[i + 2]--; sets.push({ type: "seq", k: i }); rec(i, pair); sets.pop(); c[i]++; c[i + 1]++; c[i + 2]++;
+    }
+  };
+  for (let k = 0; k < 34; k++) {
+    if (c[k] < 2) continue;
+    c[k] -= 2;
+    rec(0, k);
+    c[k] += 2;
+  }
+  return res;
+}
+
+// ---- 역·부·점수 ----
+// ctx: { hand (패 id, 화료패 포함), melds [{type: pon|chi|kan|ankan, k, tiles}], win (종류), tsumo, riichi, ippatsu,
+//        last (해저·하저), rinshan, seatWind, roundWind, doraKinds[], uraKinds[], dealer }
+function mjEvaluate(ctx) {
+  const c = mjCounts(ctx.hand);
+  const menzen = ctx.melds.every((m) => m.type === "ankan");
+  const meldSets = ctx.melds.map((m) => ({ type: m.type === "chi" ? "seq" : m.type === "pon" ? "trip" : "kan", k: m.k, open: m.type !== "ankan", called: true }));
+  const allTiles = [...ctx.hand, ...ctx.melds.flatMap((m) => m.tiles)];
+  const allK = allTiles.map(mjK);
+  const doraHan = allK.reduce((s2, k) => s2 + ctx.doraKinds.filter((d) => d === k).length, 0);
+  const uraHan = ctx.riichi ? allK.reduce((s2, k) => s2 + ctx.uraKinds.filter((d) => d === k).length, 0) : 0;
+  const candidates = [];
+  const situ = []; // 상황 역(모양과 무관)
+  if (ctx.riichi) situ.push(["리치", 1]);
+  if (ctx.riichi && ctx.ippatsu) situ.push(["일발", 1]);
+  if (menzen && ctx.tsumo) situ.push(["멘젠쯔모", 1]);
+  if (ctx.last) situ.push([ctx.tsumo ? "해저로월" : "하저로어", 1]);
+  if (ctx.rinshan && ctx.tsumo) situ.push(["영상개화", 1]);
+  const colorYaku = (kinds) => {
+    const suits = new Set(kinds.filter((k) => k < 27).map((k) => Math.floor(k / 9)));
+    const honors = kinds.some(mjHonor);
+    if (suits.size === 1 && !honors) return ["청일색", menzen ? 6 : 5];
+    if (suits.size === 1 && honors) return ["혼일색", menzen ? 3 : 2];
+    return null;
+  };
+  // 국사무쌍
+  if (!ctx.melds.length && mjShantenKokushi(c) === -1) {
+    candidates.push({ yaku: [["국사무쌍", 13]], yakuman: 1, fu: 0 });
+  }
+  // 치또이츠
+  if (!ctx.melds.length && c.filter((v) => v === 2).length === 7) {
+    const kinds = allK;
+    const y = [...situ, ["치또이츠", 2]];
+    if (kinds.every((k) => !mjYaochu(k))) y.push(["탕야오", 1]);
+    if (kinds.every(mjYaochu)) y.push(["혼노두", 2]);
+    const col = colorYaku(kinds);
+    if (col) y.push(col);
+    if (kinds.every(mjHonor)) candidates.push({ yaku: [["자일색", 13]], yakuman: 1, fu: 25 });
+    else candidates.push({ yaku: y, fu: 25 });
+  }
+  // 일반형
+  for (const d of mjDecompose(c)) {
+    const baseSets = d.sets.map((x) => ({ ...x, open: false }));
+    // 화료패가 들어간 자리마다 대기 모양을 따로 본다
+    const waits = [];
+    if (d.pair === ctx.win) waits.push({ idx: -1, wait: "tanki" });
+    baseSets.forEach((st, idx) => {
+      if (st.type === "trip" && st.k === ctx.win) waits.push({ idx, wait: "shanpon" });
+      if (st.type === "seq" && ctx.win >= st.k && ctx.win <= st.k + 2) {
+        const pos = ctx.win - st.k;
+        const w = pos === 1 ? "kanchan" : pos === 0 ? (st.k % 9 === 6 ? "penchan" : "ryanmen") : (st.k % 9 === 0 ? "penchan" : "ryanmen");
+        waits.push({ idx, wait: w });
+      }
+    });
+    for (const wt of waits) {
+      const sets = [...baseSets.map((x, i) => ({ ...x, open: x.type === "trip" && i === wt.idx && !ctx.tsumo })), ...meldSets];
+      const yaku = [...situ];
+      let yakuman = 0;
+      const ym = [];
+      const trips = sets.filter((x) => x.type !== "seq");
+      const seqs = sets.filter((x) => x.type === "seq");
+      const concealedTrips = trips.filter((x) => !x.open).length;
+      const isYakuhai = (k) => mjDragon(k) || k === ctx.seatWind || k === ctx.roundWind;
+      const dragonTrips = trips.filter((x) => mjDragon(x.k)).length;
+      if (concealedTrips === 4) ym.push(["스안커", 13]);
+      if (dragonTrips === 3) ym.push(["대삼원", 13]);
+      if (allK.every(mjHonor)) ym.push(["자일색", 13]);
+      if (allK.every(mjTerminal)) ym.push(["청노두", 13]);
+      if (ym.length) { candidates.push({ yaku: ym, yakuman: ym.length, fu: 0 }); continue; }
+      if (allK.every((k) => !mjYaochu(k))) yaku.push(["탕야오", 1]);
+      const pinfu = menzen && !trips.length && !isYakuhai(d.pair) && wt.wait === "ryanmen";
+      if (pinfu) yaku.push(["핑후", 1]);
+      if (menzen) {
+        const seqKeys = seqs.map((x) => x.k).sort((a, b) => a - b);
+        let dup = 0;
+        for (let i = 0; i + 1 < seqKeys.length; i++) if (seqKeys[i] === seqKeys[i + 1]) { dup++; i++; }
+        if (dup === 2) yaku.push(["량페코", 3]);
+        else if (dup === 1) yaku.push(["이페코", 1]);
+      }
+      for (const t of trips) {
+        if (mjDragon(t.k)) yaku.push([`역패 ${MJ_HONOR_NAME[t.k - 27]}`, 1]);
+        if (t.k === ctx.seatWind) yaku.push([`자풍 ${MJ_HONOR_NAME[t.k - 27]}`, 1]);
+        if (t.k === ctx.roundWind) yaku.push([`장풍 ${MJ_HONOR_NAME[t.k - 27]}`, 1]);
+      }
+      for (let n = 0; n < 7; n++) if ([0, 9, 18].every((s0) => seqs.some((x) => x.k === s0 + n))) { yaku.push(["삼색동순", menzen ? 2 : 1]); break; }
+      for (const s0 of [0, 9, 18]) if ([0, 3, 6].every((o) => seqs.some((x) => x.k === s0 + o))) { yaku.push(["일기통관", menzen ? 2 : 1]); break; }
+      const setYaochu = (x) => (x.type === "seq" ? mjTerminal(x.k) || mjTerminal(x.k + 2) : mjYaochu(x.k));
+      if (seqs.length && sets.every(setYaochu) && mjYaochu(d.pair)) {
+        const honors = sets.some((x) => x.type !== "seq" && mjHonor(x.k)) || mjHonor(d.pair);
+        yaku.push(honors ? ["찬타", menzen ? 2 : 1] : ["준찬타", menzen ? 3 : 2]);
+      }
+      if (trips.length === 4) yaku.push(["또이또이", 2]);
+      if (concealedTrips === 3) yaku.push(["산안커", 2]);
+      if (dragonTrips === 2 && mjDragon(d.pair)) yaku.push(["소삼원", 2]);
+      if (allK.every(mjYaochu)) yaku.push(["혼노두", 2]);
+      const col = colorYaku(allK);
+      if (col) yaku.push(col);
+      // 부
+      let fu;
+      if (pinfu && ctx.tsumo) fu = 20;
+      else if (pinfu) fu = 30;
+      else {
+        fu = 20 + (menzen && !ctx.tsumo ? 10 : 0) + (ctx.tsumo ? 2 : 0);
+        for (const t of trips) {
+          let v = mjYaochu(t.k) ? 4 : 2;
+          if (!t.open) v *= 2;
+          if (t.type === "kan") v *= 4;
+          fu += v;
+        }
+        if (mjDragon(d.pair)) fu += 2;
+        if (d.pair === ctx.seatWind) fu += 2;
+        if (d.pair === ctx.roundWind) fu += 2;
+        if (["kanchan", "penchan", "tanki"].includes(wt.wait)) fu += 2;
+        fu = Math.ceil(fu / 10) * 10;
+        if (!menzen && fu === 20) fu = 30;
+      }
+      candidates.push({ yaku, fu });
+    }
+  }
+  // 역이 하나라도 있는 것 중 점수가 가장 큰 것
+  let best = null;
+  for (const cand of candidates) {
+    const han = cand.yakuman ? 0 : cand.yaku.reduce((s2, [, h]) => s2 + h, 0);
+    if (!cand.yakuman && han === 0) continue;
+    const total = cand.yakuman ? 0 : han + doraHan + uraHan;
+    const base = cand.yakuman ? 8000 * cand.yakuman : mjBasePoints(total, cand.fu);
+    if (!best || base > best.base || (base === best.base && total > best.han)) {
+      const yaku = [...cand.yaku];
+      if (!cand.yakuman && doraHan) yaku.push(["도라", doraHan]);
+      if (!cand.yakuman && uraHan) yaku.push(["우라도라", uraHan]);
+      best = { yaku, han: total, fu: cand.fu, yakuman: cand.yakuman ?? 0, base };
+    }
+  }
+  return best;
+}
+function mjBasePoints(han, fu) {
+  if (han >= 13) return 8000;
+  if (han >= 11) return 6000;
+  if (han >= 8) return 4000;
+  if (han >= 6) return 3000;
+  if (han >= 5) return 2000;
+  return Math.min(2000, fu * 2 ** (han + 2));
+}
+const mjUp100 = (x) => Math.ceil(x / 100) * 100;
+function mjLimitName(r) {
+  if (r.yakuman) return r.yakuman > 1 ? `${r.yakuman}배 역만` : "역만";
+  if (r.base >= 8000) return "헤아림 역만";
+  if (r.base >= 6000) return "삼배만";
+  if (r.base >= 4000) return "배만";
+  if (r.base >= 3000) return "하네만";
+  if (r.base >= 2000) return "만관";
+  return "";
+}
+
+// ---- 진행 ----
+function mjCreate(n, opts = {}) {
+  const g = {
+    kind: "mahjong", n: 4, length: opts.length === "single" ? "single" : "east", scores: [25000, 25000, 25000, 25000],
+    roundWind: 27, handNo: 0, dealer: Math.floor(Math.random() * 4), honba: 0, kyotaku: 0,
+    over: null, feed: [], moves: 0, teams: opts.teams ?? null, hands: 0,
+  };
+  mjDeal(g);
+  return g;
+}
+function mjDeal(g) {
+  const wall = shuffle(Array.from({ length: 136 }, (_, i) => i));
+  g.dead = wall.splice(0, 14);
+  g.hand = [0, 1, 2, 3].map(() => mjSortTiles(wall.splice(0, 13)));
+  g.wall = wall;
+  g.melds = [[], [], [], []];
+  g.discards = [[], [], [], []];
+  g.riichi = [-1, -1, -1, -1];
+  g.ippatsu = [false, false, false, false];
+  g.furiten = [false, false, false, false]; // 놓친 론(다음 내 버림까지), 리치 중이면 끝까지
+  g.kans = 0;
+  g.doraInd = [g.dead[4]];
+  g.turn = g.dealer;
+  g.phase = "act";
+  g.afterCall = false;
+  g.rinshan = false;
+  g.claim = null;
+  g.result = null;
+  g.hands++;
+  mjDraw(g, g.dealer);
+}
+const mjSeatWind = (g, s) => 27 + ((s - g.dealer + 4) % 4);
+function mjDraw(g, s, fromDead = false) {
+  const t = fromDead ? g.dead[g.kans - 1 < 4 ? g.kans - 1 : 0] : g.wall.pop();
+  if (fromDead) g.wall.shift(); // 죽은 패산을 14장으로 유지(해저가 한 장 당겨진다)
+  g.hand[s].push(t);
+  g.drawn = t;
+  g.turn = s;
+  g.phase = "act";
+  g.rinshan = fromDead;
+}
+const mjCalled = (g, s) => g.melds[s].length;
+function mjCtx(g, s, winTile, tsumo) {
+  const hand = tsumo ? [...g.hand[s]] : [...g.hand[s], winTile];
+  const indK = g.doraInd.map(mjDoraOf);
+  const ura = g.doraInd.map((_, i) => mjDoraOf(g.dead[5 + i * 2]));
+  return {
+    hand, melds: g.melds[s], win: mjK(winTile), tsumo, riichi: g.riichi[s] >= 0, ippatsu: g.ippatsu[s],
+    last: !g.wall.length, rinshan: tsumo && g.rinshan, seatWind: mjSeatWind(g, s), roundWind: g.roundWind,
+    doraKinds: indK, uraKinds: ura, dealer: s === g.dealer,
+  };
+}
+function mjCanTsumo(g, s) {
+  if (g.afterCall || g.phase !== "act" || g.turn !== s) return null;
+  if (mjShanten(mjCounts(g.hand[s]), mjCalled(g, s)) !== -1) return null;
+  return mjEvaluate(mjCtx(g, s, g.drawn, true));
+}
+function mjFuriten(g, s) {
+  if (g.furiten[s]) return true;
+  const waits = mjWaits(mjCounts(g.hand[s]), mjCalled(g, s));
+  return g.discards[s].some((d) => waits.includes(mjK(d.t)));
+}
+function mjCanRon(g, s, t) {
+  const c = mjCounts(g.hand[s]);
+  c[mjK(t)]++;
+  if (mjShanten(c, mjCalled(g, s)) !== -1) return null;
+  if (mjFuriten(g, s)) return null;
+  return mjEvaluate(mjCtx(g, s, t, false));
+}
+/** 리치 가능한 버림패(버린 뒤 텐파이). */
+function mjRiichiTiles(g, s) {
+  if (g.afterCall || g.riichi[s] >= 0 || mjCalled(g, s) && g.melds[s].some((m) => m.type !== "ankan")) return [];
+  if (g.scores[s] < 1000 || g.wall.length < 4) return [];
+  const out = [];
+  const seen = new Set();
+  for (const t of g.hand[s]) {
+    if (seen.has(mjK(t))) continue;
+    seen.add(mjK(t));
+    const c = mjCounts(g.hand[s].filter((x) => x !== t));
+    if (mjShanten(c, mjCalled(g, s)) === 0) out.push(t);
+  }
+  return out;
+}
+function mjLegal(g, p) {
+  if (g.over) return [];
+  if (g.phase === "result") return p === 0 ? [{ id: "next", label: "다음 국" }] : [];
+  if (g.phase === "claim") return g.claim?.seat === p ? g.claim.options : [];
+  if (g.phase !== "act" || g.turn !== p) return [];
+  const acts = [];
+  if (mjCanTsumo(g, p)) acts.push({ id: "tsumo", label: "쯔모" });
+  const hand = g.hand[p];
+  if (g.riichi[p] >= 0) {
+    acts.push({ id: `discard:${g.drawn}`, label: `${mjName(mjK(g.drawn))} 버리기` });
+    return acts;
+  }
+  for (const t of mjRiichiTiles(g, p)) acts.push({ id: `riichi:${t}`, label: `${mjName(mjK(t))} 버리고 리치` });
+  if (!g.afterCall && g.wall.length && g.kans < 4) {
+    const c = mjCounts(hand);
+    for (let k = 0; k < 34; k++) if (c[k] === 4) acts.push({ id: `ankan:${k}`, label: `${mjName(k)} 안깡` });
+    for (const m of g.melds[p]) if (m.type === "pon" && c[m.k]) acts.push({ id: `kakan:${m.k}`, label: `${mjName(m.k)} 가깡` });
+  }
+  for (const t of hand) acts.push({ id: `discard:${t}`, label: `${mjName(mjK(t))} 버리기` });
+  return acts;
+}
+/** 남이 버린 패에 대해 p가 할 수 있는 것. */
+function mjClaimOptions(g, p, from, t) {
+  if (p === from) return [];
+  const opts = [];
+  const k = mjK(t);
+  if (mjCanRon(g, p, t)) opts.push({ id: "ron", label: "론" });
+  if (g.riichi[p] < 0 && g.wall.length) {
+    const have = g.hand[p].filter((x) => mjK(x) === k);
+    if (have.length >= 2) opts.push({ id: "pon", label: `${mjName(k)} 퐁` });
+    if (have.length >= 3 && g.kans < 4) opts.push({ id: "kan", label: `${mjName(k)} 깡` });
+    if (p === (from + 1) % 4 && k < 27) {
+      const has = (x) => x >= 0 && x < 27 && Math.floor(x / 9) === Math.floor(k / 9) && g.hand[p].some((y) => mjK(y) === x);
+      for (const [a, b] of [[k - 2, k - 1], [k - 1, k + 1], [k + 1, k + 2]]) {
+        if (has(a) && has(b)) opts.push({ id: `chi:${a}:${b}`, label: `치 (${mjName(a)}·${mjName(b)})` });
+      }
+    }
+  }
+  if (opts.length) opts.push({ id: "pass", label: "패스" });
+  return opts;
+}
+function mjBreakIppatsu(g) { g.ippatsu = [false, false, false, false]; }
+function mjApply(g, p, id, names, difficulty = "normal") {
+  g.moves++;
+  const ev = [];
+  if (id === "next") { mjNext(g, ev, names); return ev; }
+  if (g.phase === "claim") { mjResolveClaims(g, id, ev, names, difficulty); return ev; }
+  if (id === "tsumo") { mjWin(g, p, null, g.drawn, ev, names); return ev; }
+  const [verb, arg] = String(id).split(":");
+  if (verb === "ankan" || verb === "kakan") {
+    const k = Number(arg);
+    if (verb === "ankan") {
+      const tiles = g.hand[p].filter((x) => mjK(x) === k);
+      g.hand[p] = g.hand[p].filter((x) => mjK(x) !== k);
+      g.melds[p].push({ type: "ankan", k, tiles });
+    } else {
+      const t = g.hand[p].find((x) => mjK(x) === k);
+      g.hand[p].splice(g.hand[p].indexOf(t), 1);
+      const m = g.melds[p].find((x) => x.type === "pon" && x.k === k);
+      m.type = "kan";
+      m.tiles.push(t);
+    }
+    g.kans++;
+    g.doraInd.push(g.dead[4 + g.kans * 2]);
+    mjBreakIppatsu(g);
+    ev.push({ text: `${names[p]} ${mjName(k)} ${verb === "ankan" ? "안깡" : "가깡"}` });
+    mjDraw(g, p, true);
+    return ev;
+  }
+  // 버리기(리치 포함)
+  const t = Number(arg);
+  const riichi = verb === "riichi";
+  g.hand[p].splice(g.hand[p].indexOf(t), 1);
+  g.hand[p] = mjSortTiles(g.hand[p]);
+  if (g.ippatsu[p] && g.riichi[p] >= 0) g.ippatsu[p] = false; // 리치 후 자기 다음 버림이면 일발 끝
+  if (g.riichi[p] < 0) g.furiten[p] = false; // 놓친 론의 후리텐은 내 버림에서 풀린다(리치 중이면 계속)
+  if (riichi) {
+    g.riichi[p] = g.discards[p].length;
+    g.scores[p] -= 1000;
+    g.kyotaku++;
+    g.ippatsu[p] = true;
+    const e = { text: `${names[p]} 리치! (${mjName(mjK(t))})` };
+    if (p > 0) e.react = { seat: p, task: "방금 리치를 걸었다(이제 패를 바꿀 수 없고, 완성만 기다린다). 한마디 해라." };
+    ev.push(e);
+  }
+  g.discards[p].push({ t, riichi, called: false });
+  g.afterCall = false;
+  g.rinshan = false;
+  // 다른 사람의 론·퐁·깡·치
+  const options = [0, 1, 2, 3].map((q) => mjClaimOptions(g, q, p, t));
+  g.claim = { from: p, t, options: options[0], seat: 0, ai: {} };
+  for (let q = 1; q < 4; q++) if (options[q].length) g.claim.ai[q] = mjAiClaim(g, q, options[q], t, difficulty);
+  if (options[0].length) { g.phase = "claim"; return ev; }
+  mjResolveClaims(g, null, ev, names, difficulty);
+  return ev;
+}
+function mjResolveClaims(g, userChoice, ev, names) {
+  const { from, t } = g.claim;
+  const choice = { ...g.claim.ai };
+  if (userChoice) choice[0] = userChoice;
+  // 론을 놓친 사람은 후리텐
+  for (let q = 0; q < 4; q++) {
+    if (q === from) continue;
+    const could = (q === 0 ? g.claim.options : mjClaimOptions(g, q, from, t)).some((o) => o.id === "ron");
+    if (could && choice[q] !== "ron") g.furiten[q] = true;
+  }
+  g.claim = null;
+  g.phase = "act";
+  const order = [1, 2, 3].map((i) => (from + i) % 4);
+  const ron = order.find((q) => choice[q] === "ron");
+  if (ron !== undefined) { mjWin(g, ron, from, t, ev, names); return; }
+  const pk = order.find((q) => choice[q] === "pon" || choice[q] === "kan");
+  const ch = order.find((q) => String(choice[q] ?? "").startsWith("chi:"));
+  const caller = pk ?? ch;
+  if (caller !== undefined) {
+    const k = mjK(t);
+    const verb = String(choice[caller]);
+    let tiles;
+    let type;
+    if (verb === "pon" || verb === "kan") {
+      const need = verb === "pon" ? 2 : 3;
+      tiles = g.hand[caller].filter((x) => mjK(x) === k).slice(0, need);
+      type = verb;
+    } else {
+      const [, a, b] = verb.split(":").map(Number);
+      tiles = [g.hand[caller].find((x) => mjK(x) === a), g.hand[caller].find((x) => mjK(x) === b)];
+      type = "chi";
+    }
+    g.hand[caller] = g.hand[caller].filter((x) => !tiles.includes(x));
+    const all = [...tiles, t];
+    g.melds[caller].push({ type, k: type === "chi" ? Math.min(...all.map(mjK)) : k, tiles: all, from });
+    g.discards[from].at(-1).called = true;
+    mjBreakIppatsu(g);
+    ev.push({ text: `${names[caller]} ${type === "chi" ? "치" : type === "pon" ? "퐁" : "깡"} (${mjName(k)})` });
+    if (type === "kan") {
+      g.kans++;
+      g.doraInd.push(g.dead[4 + g.kans * 2]);
+      mjDraw(g, caller, true);
+    } else {
+      g.turn = caller;
+      g.phase = "act";
+      g.afterCall = true;
+      g.drawn = null;
+    }
+    return;
+  }
+  if (!g.wall.length) { mjRyuukyoku(g, ev, names); return; }
+  mjDraw(g, (from + 1) % 4);
+}
+function mjPay(g, winner, from, r, ev, names) {
+  const dealerWin = winner === g.dealer;
+  const delta = [0, 0, 0, 0];
+  if (from !== null) {
+    const pts = mjUp100(r.base * (dealerWin ? 6 : 4)) + g.honba * 300;
+    delta[from] -= pts;
+    delta[winner] += pts;
+  } else {
+    for (let q = 0; q < 4; q++) {
+      if (q === winner) continue;
+      const pts = mjUp100(r.base * (dealerWin || q === g.dealer ? 2 : 1)) + g.honba * 100;
+      delta[q] -= pts;
+      delta[winner] += pts;
+    }
+  }
+  delta[winner] += g.kyotaku * 1000;
+  g.kyotaku = 0;
+  for (let q = 0; q < 4; q++) g.scores[q] += delta[q];
+  return delta;
+}
+function mjWin(g, winner, from, t, ev, names) {
+  const r = mjEvaluate(mjCtx(g, winner, t, from === null));
+  const delta = mjPay(g, winner, from, r, ev, names);
+  const handTiles = from === null ? [...g.hand[winner]] : [...g.hand[winner], t];
+  g.result = {
+    type: from === null ? "tsumo" : "ron", winner, from, tile: t, yaku: r.yaku, han: r.han, fu: r.fu, yakuman: r.yakuman,
+    limit: mjLimitName(r), points: delta[winner], delta, hand: mjSortTiles(handTiles.filter((x) => x !== t)), melds: g.melds[winner],
+    doraInd: [...g.doraInd], uraInd: g.riichi[winner] >= 0 ? g.doraInd.map((_, i) => g.dead[5 + i * 2]) : [],
+  };
+  g.phase = "result";
+  g.lastWinnerDealer = winner === g.dealer;
+  const what = `${r.yakuman ? mjLimitName(r) : `${r.han}판 ${r.fu}부${mjLimitName(r) ? ` ${mjLimitName(r)}` : ""}`} ${delta[winner]}점`;
+  const e = { text: from === null ? `${names[winner]} 쯔모! ${what}` : `${names[winner]} 론! ${names[from]}에게서 ${what}` };
+  if (winner > 0) e.react = { seat: winner, task: `방금 ${from === null ? "쯔모" : `${names[from]}에게 론`}으로 화료했다(${r.yaku.map(([y]) => y).join(", ")} · ${what}). 한마디 해라.` };
+  else if (from !== null && from > 0) e.react = { seat: from, task: `방금 ${names[winner]}에게 론을 당해 ${-delta[from]}점을 잃었다. 반응해라.` };
+  ev.push(e);
+}
+function mjRyuukyoku(g, ev, names) {
+  const tenpai = [0, 1, 2, 3].filter((q) => mjShanten(mjCounts(g.hand[q]), mjCalled(g, q)) === 0);
+  const delta = [0, 0, 0, 0];
+  if (tenpai.length && tenpai.length < 4) {
+    for (let q = 0; q < 4; q++) delta[q] = tenpai.includes(q) ? 3000 / tenpai.length : -3000 / (4 - tenpai.length);
+  }
+  for (let q = 0; q < 4; q++) g.scores[q] += delta[q];
+  g.result = { type: "draw", tenpai, delta, doraInd: [...g.doraInd], uraInd: [] };
+  g.phase = "result";
+  g.lastWinnerDealer = tenpai.includes(g.dealer);
+  ev.push({ text: `유국 — 텐파이: ${tenpai.length ? tenpai.map((q) => names[q]).join(", ") : "없음"}` });
+}
+function mjNext(g, ev) {
+  const res = g.result;
+  const renchan = g.lastWinnerDealer;
+  if (renchan || res.type === "draw") g.honba++;
+  else g.honba = 0;
+  if (!renchan) { g.dealer = (g.dealer + 1) % 4; g.handNo++; }
+  const busted = g.scores.some((x) => x < 0);
+  if (g.length === "single" || busted || g.handNo >= 4) {
+    const side = (i) => (g.teams ? g.teams[i] : i);
+    const sideScore = (i) => g.scores.reduce((s2, x, j) => s2 + (side(j) === side(i) ? x : 0), 0);
+    const top = Math.max(...[0, 1, 2, 3].map(sideScore));
+    const winners = [0, 1, 2, 3].filter((i) => sideScore(i) === top);
+    g.over = { winners, losers: [0, 1, 2, 3].filter((i) => !winners.includes(i)), scores: [...g.scores] };
+    g.phase = "over";
+    ev.push({ text: `대국 종료 — ${g.scores.join(" / ")}` });
+    return;
+  }
+  ev.push({ text: `동 ${g.handNo + 1}국 ${g.honba}본장` });
+  mjDeal(g);
+}
+
+// ---- AI ----
+function mjVisible(g, s) {
+  const seen = new Array(34).fill(0);
+  for (const t of g.hand[s]) seen[mjK(t)]++;
+  for (let q = 0; q < 4; q++) {
+    for (const d of g.discards[q]) seen[mjK(d.t)]++;
+    for (const m of g.melds[q]) for (const t of m.tiles) seen[mjK(t)]++;
+  }
+  for (const t of g.doraInd) seen[mjK(t)]++;
+  return seen;
+}
+/** 버렸을 때 샹텐과 유효패 수(높을수록 좋음). */
+function mjDiscardScores(g, s) {
+  const called = mjCalled(g, s);
+  const seen = mjVisible(g, s);
+  const out = [];
+  const done = new Set();
+  for (const t of g.hand[s]) {
+    const k = mjK(t);
+    if (done.has(k)) continue;
+    done.add(k);
+    const c = mjCounts(g.hand[s].filter((x) => x !== t));
+    const sh = mjShanten(c, called);
+    let ukeire = 0;
+    if (sh <= 3) {
+      for (let j = 0; j < 34; j++) {
+        if (c[j] >= 4 || seen[j] >= 4) continue;
+        c[j]++;
+        if (mjShanten(c, called) < sh) ukeire += 4 - seen[j];
+        c[j]--;
+      }
+    }
+    // 같은 조건이면 고립된 자패·끝패를 먼저 버린다
+    const isolated = mjHonor(k) ? (c[k] === 0 ? 3 : 0) : mjTerminal(k) ? 1 : 0;
+    out.push({ t, k, sh, ukeire, tie: isolated + (mjDragon(k) || k === mjSeatWind(g, s) || k === g.roundWind ? -1 : 0) });
+  }
+  return out.sort((a, b) => a.sh - b.sh || b.ukeire - a.ukeire || b.tie - a.tie);
+}
+/** 리치한 상대에 대한 위험도(낮을수록 안전). */
+function mjDanger(g, s, k) {
+  let worst = 0;
+  for (let q = 0; q < 4; q++) {
+    if (q === s || g.riichi[q] < 0) continue;
+    const gen = g.discards[q].some((d) => mjK(d.t) === k);
+    if (gen) continue;
+    let d = mjHonor(k) ? 2 : mjTerminal(k) ? 3 : 6;
+    if (!mjHonor(k)) {
+      const n = k % 9;
+      const suji = [n - 3, n + 3].filter((x) => x >= 0 && x <= 8).map((x) => k - n + x);
+      if (suji.some((x) => g.discards[q].some((dd) => mjK(dd.t) === x))) d -= 3;
+    }
+    worst = Math.max(worst, d);
+  }
+  return worst;
+}
+function mjBestDiscard(g, s, difficulty) {
+  if (g.riichi[s] >= 0) return `discard:${g.drawn}`;
+  const ranked = mjDiscardScores(g, s);
+  const threat = g.riichi.some((r, q) => r >= 0 && q !== s);
+  if (threat && difficulty !== "easy" && ranked[0].sh >= (difficulty === "hard" ? 1 : 2)) {
+    const safest = [...ranked].sort((a, b) => mjDanger(g, s, a.k) - mjDanger(g, s, b.k) || a.sh - b.sh)[0];
+    return `discard:${safest.t}`;
+  }
+  if (difficulty === "easy" && Math.random() < 0.35) return `discard:${pick1(ranked.slice(0, 4)).t}`;
+  return `discard:${ranked[0].t}`;
+}
+function mjBest(g, p, difficulty) {
+  if (g.phase !== "act" || g.turn !== p) return "pass";
+  if (mjCanTsumo(g, p)) return "tsumo";
+  const riichiTiles = mjRiichiTiles(g, p);
+  if (riichiTiles.length && (difficulty !== "easy" || Math.random() < 0.7)) {
+    const best = mjDiscardScores(g, p).filter((x) => riichiTiles.includes(x.t)).sort((a, b) => b.ukeire - a.ukeire)[0];
+    if (best) return `riichi:${best.t}`;
+  }
+  return mjBestDiscard(g, p, difficulty);
+}
+/** 울었을 때 역이 생길 수 있나(역패 또는 탕야오). */
+function mjOpenYakuOk(g, q, k, extraKinds) {
+  const isYakuhai = (x) => mjDragon(x) || x === mjSeatWind(g, q) || x === g.roundWind;
+  if (isYakuhai(k)) return true;
+  if (g.melds[q].some((m) => m.type !== "chi" && isYakuhai(m.k))) return true;
+  const kinds = [...g.hand[q].map(mjK), ...g.melds[q].flatMap((m) => m.tiles.map(mjK)), ...extraKinds];
+  return kinds.every((x) => !mjYaochu(x));
+}
+function mjAiClaim(g, q, options, t, difficulty) {
+  if (options.some((o) => o.id === "ron")) return "ron";
+  if (difficulty === "easy" && Math.random() < 0.5) return "pass";
+  const k = mjK(t);
+  const called = mjCalled(g, q);
+  const before = mjShanten(mjCounts(g.hand[q]), called);
+  for (const o of options) {
+    if (o.id === "pon") {
+      const c = mjCounts(g.hand[q]);
+      c[k] -= 2;
+      const after = mjShanten(c, called + 1) ; // 퐁 뒤에 한 장 버리므로 대략 비교
+      if (mjOpenYakuOk(g, q, k, [k]) && after < before) return "pon";
+    }
+    if (o.id.startsWith("chi:")) {
+      const [, a, b] = o.id.split(":").map(Number);
+      const c = mjCounts(g.hand[q]);
+      c[a]--; c[b]--;
+      const after = mjShanten(c, called + 1);
+      if (mjOpenYakuOk(g, q, k, [a, b, k]) && after < before && before >= 1) return o.id;
+    }
+  }
+  return "pass";
+}
+/** 캐릭터가 직접 고를 때: 리치를 걸지(A) 조용히 기다릴지(B). */
+function mjOptions(g, p, difficulty) {
+  const riichiTiles = mjRiichiTiles(g, p);
+  if (!riichiTiles.length || mjCanTsumo(g, p)) return [{ id: "A", action: mjBest(g, p, difficulty), label: "최선의 수" }];
+  const best = mjDiscardScores(g, p).filter((x) => riichiTiles.includes(x.t)).sort((a, b) => b.ukeire - a.ukeire)[0];
+  const waits = mjWaits(mjCounts(g.hand[p].filter((x) => x !== best.t)), mjCalled(g, p)).map(mjName).join("·");
+  return [
+    { id: "A", action: `riichi:${best.t}`, label: `${mjName(best.k)} 버리고 리치 (대기 ${waits}) — 1000점 걸고 점수·우라도라 노림, 패는 못 바꿈` },
+    { id: "B", action: `discard:${best.t}`, label: `${mjName(best.k)} 버리고 조용히 기다리기(다마) — 들키지 않고 기다림` },
+  ];
+}
 // == ENGINE END ==
 
 // ---------- 게임 모듈 ----------
@@ -1498,7 +2169,44 @@ const TILES = {
   endText: (r, names, teams) => (teams ? `${teamNames(teams[r.first], names, teams)} 팀 승리! (${names[r.first]}가 다 털었다)` : `${names[r.first]} 승리! 타일을 다 털었다`),
 };
 
-const MODULES = { gomoku: GOMOKU, oldmaid: OLDMAID, onecard: ONECARD, baseball: BASEBALL, seotda: SEOTDA, matgo: MATGO, gostop: GOSTOP, tiles: TILES };
+const MJ_WIND = ["동", "남", "서", "북"];
+const mjSeatWindName = (g, s) => MJ_WIND[(s - g.dealer + 4) % 4];
+const MAHJONG = {
+  id: "mahjong", name: "리치 마작", maxOpp: 3, minOpp: 3, teams: true, delay: 700,
+  rules: "리치 마작 — 136장, 4명. 손패 13장에 한 장씩 가져와 버리며 몸통 4개+머리 1개(또는 치또이츠·국사무쌍)를 완성하면 화료(쯔모/론). 역이 하나 이상 있어야 한다. 퐁·치·깡으로 울 수 있고, 멘젠 텐파이면 1000점을 걸고 리치. 내가 버린 패로는 론 불가(후리텐). 도라는 판 수를 올린다. 판·부로 점수를 계산한다",
+  teamRule: "마주 보는 두 사람이 한 팀, 마지막 점수 합으로 승부",
+  create: (n, o) => mjCreate(4, { length: o.mjLength, teams: o.teams }),
+  current: (g) => (g.over ? -1 : g.phase === "result" || g.phase === "claim" ? 0 : g.turn),
+  moveCount: (g) => g.moves,
+  result: (g) => g.over,
+  isLegal: (g, p, id) => mjLegal(g, p).some((a) => a.id === id),
+  thinkable: (g, p) => g.phase === "act" && g.turn === p && mjRiichiTiles(g, p).length > 0 && !mjCanTsumo(g, p),
+  candidates: (g, p, d) => mjOptions(g, p, d),
+  best: (g, p, d) => mjBest(g, p, d),
+  apply: (g, p, id, names, d) => mjApply(g, p, id, names, d),
+  publicText(g, names) {
+    return [
+      `동 ${g.handNo + 1}국 ${g.honba}본장 · 공탁 ${g.kyotaku} · 남은 패 ${g.wall.length}장 · 도라 표시패 ${g.doraInd.map((t) => mjName(mjK(t))).join("·")}`,
+      ...names.map((nm, i) => `${nm}(${mjSeatWindName(g, i)}${i === g.dealer ? "·친" : ""}): ${g.scores[i]}점${g.riichi[i] >= 0 ? " · 리치" : ""} · 버림 ${g.discards[i].slice(-12).map((d) => mjName(mjK(d.t))).join(",") || "없음"}${g.melds[i].length ? ` · 울음 ${g.melds[i].map((m) => m.tiles.map((t) => mjName(mjK(t))).join("")).join(" ")}` : ""}`),
+      g.over ? "" : g.phase === "result" ? "이번 국이 끝났다" : `차례: ${names[g.turn]}`,
+    ].filter(Boolean).join("\n");
+  },
+  privateText(g, p) {
+    const hand = mjSortTiles(g.hand[p]);
+    const lines = [`네 손패: ${hand.map((t) => mjName(mjK(t))).join(" ")}`];
+    if (hand.length % 3 === 1) {
+      const waits = mjWaits(mjCounts(hand), mjCalled(g, p));
+      lines.push(waits.length ? `텐파이 — 대기: ${waits.map(mjName).join("·")}` : `완성까지 ${mjShanten(mjCounts(hand), mjCalled(g, p)) + 1}장 더 필요`);
+    }
+    return lines.join("\n");
+  },
+  endText: (r, names, teams) => {
+    const order = [0, 1, 2, 3].sort((a, b) => r.scores[b] - r.scores[a]);
+    return `${teams ? `${teamNames(teams[r.winners[0]], names, teams)} 팀 승리` : `${names[order[0]]} 1위`} — ${order.map((i) => `${names[i]} ${r.scores[i]}`).join(", ")}`;
+  },
+};
+
+const MODULES = { gomoku: GOMOKU, oldmaid: OLDMAID, onecard: ONECARD, baseball: BASEBALL, seotda: SEOTDA, matgo: MATGO, gostop: GOSTOP, tiles: TILES, mahjong: MAHJONG };
 const GAME_LIST = [
   ["gomoku", "오목", "1:1 · 15×15"],
   ["oldmaid", "조커뽑기", "2~4명 · 팀전"],
@@ -1508,6 +2216,7 @@ const GAME_LIST = [
   ["matgo", "맞고", "1:1 · 7점"],
   ["gostop", "고스톱", "3인 · 3점"],
   ["tiles", "숫자 타일", "2~4명 · 팀전"],
+  ["mahjong", "리치 마작", "4인 · 팀전"],
 ];
 function teamNames(team, names, teams) {
   return names.filter((_, i) => teams[i] === team).join("·");
@@ -1590,6 +2299,11 @@ const onKey = (e) => {
   renderTable();
 };
 window.addEventListener("keydown", onKey);
+
+const mjArtStyle = document.createElement("style");
+if (typeof MJ_ART !== "undefined") mjArtStyle.textContent = `.mmg-mj{background-image:url("${MJ_ART.front}")}.mmg-mj.is-back{background-image:url("${MJ_ART.back}")}`;
+document.head.append(mjArtStyle);
+marinara.onCleanup(() => mjArtStyle.remove());
 
 marinara.onCleanup(() => {
   window.removeEventListener("keydown", onKey);
@@ -1801,6 +2515,7 @@ async function showSetup() {
     difficulty: last.difficulty ?? "normal",
     mode: last.mode ?? null,
     teams: !!last.teams,
+    mjLength: last.mjLength === "single" ? "single" : "east",
     partner: last.partner ?? null,
   };
   if (!pick.opponents.length) pick.opponents = [idList(recentChat?.characterIds).find((id) => charById.has(id)) ?? chars[0].id];
@@ -1902,7 +2617,7 @@ async function showSetup() {
     data.log = data.log.filter((e) => !(e.t === "system" && e.text.startsWith("AI 응답 실패")));
     S = {
       kind: pick.kind, M, players, teams, connectionId: pick.connectionId, difficulty: pick.difficulty, mode,
-      colorPref: pick.color, data, chats, queue: [], rel: null, turnKey: null, pendingReact: null, speaking: null, lastFailed: null,
+      colorPref: pick.color, mjLength: pick.mjLength, data, chats, queue: [], rel: null, turnKey: null, pendingReact: null, speaking: null, lastFailed: null,
     };
     const seatKey = players.map((x) => x.key).join(",") + (teams ? ":t" : "");
     const g = data.game;
@@ -1972,6 +2687,10 @@ async function showSetup() {
     } else if (M.teams) {
       rules.push(h("p", { class: "mmg-hint" }, "상대를 3명 고르면 2:2 팀전을 할 수 있어요."));
     }
+    if (pick.kind === "mahjong") {
+      rules.push(h("div", { class: "mmg-sub-label" }, "길이"),
+        choiceGroup("mmg-seg", [["east", "동풍전 (4국)"], ["single", "한 국"]], pick.mjLength, (v) => { pick.mjLength = v; }));
+    }
     rules.push(h("div", { class: "mmg-sub-label" }, "진행"),
       choiceGroup("mmg-seg", Object.entries(MODE_NAME), mode, (v) => { pick.mode = v; }),
       h("div", { class: "mmg-sub-label" }, "난이도"),
@@ -2030,7 +2749,7 @@ function newGame(rematch = false) {
     userColor = prev ? 3 - prev : S.colorPref === "random" ? (Math.random() < 0.5 ? 1 : 2) : Number(S.colorPref) || 1;
   }
   S.data.game = S.M.create(n, {
-    userColor, teams: S.teams, difficulty: S.difficulty, round: gamesPlayed(),
+    userColor, teams: S.teams, difficulty: S.difficulty, round: gamesPlayed(), mjLength: S.mjLength,
     chips: S.players.map((pl) => S.data.chips?.[pl.key] ?? 100),
   });
   bbEntry = "";
@@ -2773,7 +3492,7 @@ function renderStatus() {
     sub(view.them, g.user === 1 ? "○ WHITE" : "● BLACK");
   } else {
     sub(view.me, S.teams ? "TEAM A" : S.kind === "baseball" ? `${g.history.filter((x) => x.p === 0).length} GUESSES`
-      : S.kind === "tiles" ? `${g.racks[0].length} TILES` : S.kind === "seotda" ? `${g.chips[0]} CHIPS` : S.kind === "matgo" || S.kind === "gostop" ? `${hwScore(g.caps[0]).total} POINTS` : `${g.hands[0].length} CARDS`);
+      : S.kind === "mahjong" ? `${g.scores[0]} 점` : S.kind === "tiles" ? `${g.racks[0].length} TILES` : S.kind === "seotda" ? `${g.chips[0]} CHIPS` : S.kind === "matgo" || S.kind === "gostop" ? `${hwScore(g.caps[0]).total} POINTS` : `${g.hands[0].length} CARDS`);
     sub(view.them, S.teams ? "TEAM B" : `${S.players.length - 1} PLAYERS`);
   }
   const oursTurn = cur >= 0 && teamOf(cur) === teamOf(0);
@@ -3004,6 +3723,101 @@ function renderSeotda() {
     view.stamp);
 }
 
+// ---------- 리치 마작 화면 ----------
+let mjRiichiMode = false;
+function mjTileEl(t, o = {}) {
+  const k = typeof t === "number" && o.kind ? t : mjK(t);
+  const cls = `mmg-mj${o.back ? " is-back" : ""}${o.cls ? ` ${o.cls}` : ""}`;
+  const kids = o.back || typeof MJ_ART === "undefined" ? [o.back ? null : h("span", { class: "mmg-mj-text" }, mjName(k))]
+    : [h("img", { class: "mmg-mj-img", src: MJ_ART.faces[k], alt: mjName(k), draggable: "false" })];
+  return o.onclick
+    ? h("button", { class: cls, type: "button", title: mjName(k), onclick: o.onclick, disabled: o.disabled }, ...kids)
+    : h("div", { class: cls, title: o.back ? "" : mjName(k) }, ...kids);
+}
+const mjMeldsEl = (melds) => h("div", { class: "mmg-mj-melds" }, melds.map((m) => h("div", { class: "mmg-mj-meld" },
+  m.tiles.map((t, i) => mjTileEl(t, { cls: `is-mini${m.type === "ankan" && (i === 0 || i === 3) ? " is-down" : ""}`, back: m.type === "ankan" && (i === 0 || i === 3) })))));
+const mjDiscardsEl = (list) => h("div", { class: "mmg-mj-river" }, list.map((d) => mjTileEl(d.t, { cls: `is-mini${d.riichi ? " is-riichi" : ""}${d.called ? " is-called" : ""}` })));
+function mjResultEl(g, nm) {
+  const r = g.result;
+  const deltas = h("div", { class: "mmg-mj-deltas" }, [0, 1, 2, 3].map((i) => h("span", { class: r.delta[i] > 0 ? "is-plus" : r.delta[i] < 0 ? "is-minus" : "" },
+    `${nm[i]} ${r.delta[i] > 0 ? "+" : ""}${r.delta[i]}`)));
+  const last = g.handNo >= 3 && !g.lastWinnerDealer || g.length === "single";
+  const body = r.type === "draw"
+    ? [h("div", { class: "mmg-mj-title" }, "유국"), h("div", { class: "mmg-hint" }, `텐파이: ${r.tenpai.length ? r.tenpai.map((i) => nm[i]).join(", ") : "없음"}`)]
+    : [
+      h("div", { class: "mmg-mj-title" }, `${nm[r.winner]} ${r.type === "tsumo" ? "쯔모!" : `론! ← ${nm[r.from]}`}`),
+      h("div", { class: "mmg-mj-hand is-result" }, r.hand.map((t) => mjTileEl(t, { cls: "is-small" })), mjTileEl(r.tile, { cls: "is-small is-win" }), mjMeldsEl(r.melds)),
+      h("div", { class: "mmg-mj-yaku" }, r.yaku.map(([y, han]) => h("span", {}, `${y} ${han >= 13 && r.yakuman ? "역만" : `${han}판`}`))),
+      h("div", { class: "mmg-mj-points" }, r.yakuman ? `${r.limit} · ${r.points}점` : `${r.han}판 ${r.fu}부${r.limit ? ` · ${r.limit}` : ""} · ${r.points}점`),
+      h("div", { class: "mmg-mj-dora" }, h("span", {}, "도라"), r.doraInd.map((t) => mjTileEl(t, { cls: "is-mini" })),
+        r.uraInd.length ? [h("span", {}, "우라"), r.uraInd.map((t) => mjTileEl(t, { cls: "is-mini" }))] : null),
+    ];
+  return h("div", { class: "mmg-suits" }, h("div", { class: "mmg-suits-box mmg-mj-result" }, ...body, deltas,
+    h("button", { class: "mmg-pill is-red mmg-hw-big", type: "button", onclick: () => userAct("next") }, last ? "결과 보기" : "다음 국")));
+}
+function renderMahjong() {
+  const g = S.data.game;
+  const nm = names();
+  const cur = S.M.current(g);
+  const legal = cur === 0 ? mjLegal(g, 0) : [];
+  const myAct = cur === 0 && g.phase === "act";
+  if (!myAct) mjRiichiMode = false;
+  const seat = (i) => h("div", { class: `mmg-seat mmg-mj-seat${cur === i && g.phase === "act" ? " is-turn" : ""}${S.teams && S.teams[i] === S.teams[0] ? " is-mate" : ""}` },
+    h("div", { class: "mmg-hw-seat-head" }, avatar(S.players[i].avatar, nm[i], "mmg-seat-img"),
+      h("div", {}, h("div", { class: "mmg-seat-name" }, nm[i]),
+        h("div", { class: "mmg-seat-sub" }, `${mjSeatWindName(g, i)}${i === g.dealer ? "·친" : ""} · ${g.scores[i]}${g.riichi[i] >= 0 ? " · 리치" : ""}`))),
+    h("div", { class: "mmg-mj-backs" }, g.hand[i].map(() => mjTileEl(0, { back: true, cls: "is-mini" }))),
+    g.melds[i].length ? mjMeldsEl(g.melds[i]) : null,
+    mjDiscardsEl(g.discards[i]));
+  const info = h("div", { class: "mmg-mj-info" },
+    h("span", {}, `동 ${g.handNo + 1}국 · ${g.honba}본장 · 공탁 ${g.kyotaku} · 남은 패 ${g.wall.length}`),
+    h("span", { class: "mmg-mj-dora" }, "도라", g.doraInd.map((t) => mjTileEl(t, { cls: "is-mini" }))));
+  const claimTile = g.phase === "claim" ? g.claim?.t : null;
+  const riichiKinds = new Set(legal.filter((a) => a.id.startsWith("riichi:")).map((a) => mjK(Number(a.id.slice(7)))));
+  const hand = mjSortTiles(g.hand[0].filter((t) => !(myAct && t === g.drawn && !g.afterCall)));
+  const drawn = myAct && g.drawn !== null && g.hand[0].includes(g.drawn) && !g.afterCall ? g.drawn : null;
+  const discardOf = (t) => {
+    if (!myAct) return null;
+    if (mjRiichiMode) {
+      if (!riichiKinds.has(mjK(t))) return null;
+      const opt = legal.find((a) => a.id.startsWith("riichi:") && mjK(Number(a.id.slice(7))) === mjK(t));
+      return () => { mjRiichiMode = false; userAct(opt.id); };
+    }
+    if (!legal.some((a) => a.id === `discard:${t}`)) return null;
+    return () => userAct(`discard:${t}`);
+  };
+  const tileBtn = (t, extra = "") => {
+    const run = discardOf(t);
+    return mjTileEl(t, { cls: `${extra}${mjRiichiMode && run ? " is-riichi-ok" : ""}`, onclick: run ?? undefined, disabled: myAct && !run });
+  };
+  const buttons = [];
+  if (myAct) {
+    if (legal.some((a) => a.id === "tsumo")) buttons.push(h("button", { class: "mmg-pill is-red", type: "button", onclick: () => userAct("tsumo") }, "쯔모!"));
+    if (riichiKinds.size) buttons.push(h("button", { class: `mmg-pill${mjRiichiMode ? " is-ink" : ""}`, type: "button", onclick: () => { mjRiichiMode = !mjRiichiMode; renderMahjong(); } }, mjRiichiMode ? "리치 취소" : "리치"));
+    for (const a of legal.filter((x) => /^(ankan|kakan):/.test(x.id))) buttons.push(h("button", { class: "mmg-pill", type: "button", onclick: () => userAct(a.id) }, a.label));
+  }
+  if (g.phase === "claim" && cur === 0) {
+    for (const a of g.claim.options) buttons.push(h("button", { class: `mmg-pill${a.id === "ron" ? " is-red" : a.id === "pass" ? "" : " is-ink"}`, type: "button", onclick: () => userAct(a.id) }, a.label));
+  }
+  const status = g.phase === "claim" && cur === 0 ? `${nm[g.claim.from]}이(가) ${mjName(mjK(claimTile))}을(를) 버렸어요`
+    : myAct ? (mjRiichiMode ? "리치하며 버릴 패를 고르세요" : g.riichi[0] >= 0 ? "리치 중 — 가져온 패를 버려요" : "버릴 패를 고르세요")
+    : cur > 0 ? `${nm[cur]} 차례` : "";
+  const waits = g.hand[0].length % 3 === 1 ? mjWaits(mjCounts(g.hand[0]), mjCalled(g, 0)) : [];
+  view.table.replaceChildren(...[
+    h("div", { class: "mmg-seats mmg-mj-seats" }, [1, 2, 3].map(seat)),
+    h("div", { class: "mmg-center mmg-mj-center" }, info,
+      claimTile !== null && claimTile !== undefined ? h("div", { class: "mmg-mj-claim" }, mjTileEl(claimTile, { cls: "is-small is-win" })) : null,
+      h("div", { class: "mmg-feed" }, (g.feed ?? []).slice(-2).map((t) => h("div", {}, t)))),
+    h("div", { class: "mmg-hand-wrap" },
+      h("div", { class: "mmg-mj-mine" }, h("span", { class: "mmg-seat-sub" }, `${mjSeatWindName(g, 0)}${g.dealer === 0 ? "·친" : ""}${g.riichi[0] >= 0 ? " · 리치" : ""}${waits.length ? ` · 대기 ${waits.map(mjName).join("·")}` : ""}`), mjDiscardsEl(g.discards[0])),
+      h("div", { class: "mmg-hand-actions" }, h("span", { class: "mmg-hand-label" }, status), ...buttons),
+      h("div", { class: "mmg-mj-hand" }, hand.map((t) => tileBtn(t)), drawn !== null ? tileBtn(drawn, "is-drawn") : null, g.melds[0].length ? mjMeldsEl(g.melds[0]) : null)),
+    h("div", { class: "mmg-hw-credit" }, "마작패: FluffyStuff (CC0)"),
+    g.phase === "result" ? mjResultEl(g, nm) : null,
+    view.stamp,
+  ].filter(Boolean));
+}
+
 // ---------- 숫자 타일 화면 ----------
 let tlWork = null; // 내 차례에 고치고 있는 바닥/손: { key, table, rack, sel, msg }
 let tlSort = "color";
@@ -3166,6 +3980,7 @@ function renderTable() {
   if (S.kind === "baseball") { renderBaseball(); return; }
   if (S.kind === "seotda") { renderSeotda(); return; }
   if (S.kind === "tiles") { renderTiles(); return; }
+  if (S.kind === "mahjong") { renderMahjong(); return; }
   if (S.kind === "matgo" || S.kind === "gostop") { renderHwatu(); return; }
   const g = S.data.game;
   const nm = names();

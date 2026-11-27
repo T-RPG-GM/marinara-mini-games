@@ -1,6 +1,6 @@
 # Mini Games — 마리나라 미니게임 확장
 
-마리나라 캐릭터와 메신저처럼 수다 떨면서 오목·카드·화투·숫자 타일 등 8가지 게임을 같이 하는 확장이에요.
+마리나라 캐릭터와 메신저처럼 수다 떨면서 오목·카드·화투·숫자 타일·마작 등 9가지 게임을 같이 하는 확장이에요.
 규칙과 판정은 코드가, 수다와 성격이 드러나는 선택(블러핑, 고/스톱, 베팅 등)은 캐릭터가 맡아요.
 
 ## 게임
@@ -15,6 +15,7 @@
 | 맞고 | 1:1 | — | 고/스톱 |
 | 고스톱 | 3인 | — | 고/스톱 |
 | 숫자 타일 (러미 방식) | 2~4명 | ○ (팀원끼리 상의) | 내기·모아두기 |
+| 리치 마작 | 4인 | ○ | 리치·다마 |
 
 ## 주요 기능
 
@@ -22,7 +23,9 @@
 - **방에서 데려오기**: 롤플레이 방의 모브(카드 없는 조연)를 기억 서재의 대사·사실로 불러와 같이 게임해요.
 - **기억 서재 관계**: 캐릭터와 내 페르소나 사이의 관계 사실을 프롬프트에 넣어요(기억 서재가 있을 때).
 - **서사에 편입**: 게임 결과를 롤플방 서사(내레이터 메시지)나 기억 서재의 사실로 남겨요.
-- **스위스 스타일 화면**, 게임판·채팅 크기 조절, 실제 화투 그림.
+- **스위스 스타일 화면**, 게임판·채팅 크기 조절, 실제 화투·마작패 그림.
+- **리치 마작**: 역·부수·점수 계산, 퐁·치·깡·론, 후리텐, 리치, 유국, 연장까지. 동풍전 또는 한 국만.
+- **가볍게 돌아가게**: 그림은 줄여서 묶고, 짧은 맞받아치기는 가벼운 프롬프트로 빨리 만들어요.
 
 ## 설치
 
@@ -39,11 +42,14 @@ AI 대사는 설정 화면의 "모델" 칸에서 고른 마리나라 연결로 �
 
 | 파일 | 내용 |
 | --- | --- |
-| `manifest.json` | 확장 정보. JS는 `hwatu-art.js` → `extension.js` 순서로 이어 붙여요 |
+| `manifest.json` | 확장 정보. JS는 `hwatu-art.js` → `mahjong-art.js` → `extension.js` 순서로 이어 붙여요 |
 | `extension.js`, `extension.css` | 게임 엔진·화면 코드 |
 | `hwatu-art.js` | 화투 그림 48장을 묶은 파일(`build-hwatu-art.cjs`가 만듦) |
 | `hwatu-svg/` | 화투 그림 원본 SVG |
 | `build-hwatu-art.cjs` | 화투 그림을 줄여서 `hwatu-art.js`로 묶는 스크립트 |
+| `mahjong-art.js` | 마작패 그림 34종 + 앞·뒷면을 묶은 파일(`build-mahjong-art.cjs`가 만듦) |
+| `mahjong-svg/` | 마작패 그림 원본 SVG |
+| `build-mahjong-art.cjs` | 마작패 그림을 줄여서 `mahjong-art.js`로 묶는 스크립트 |
 | `install.cjs` | 개발용: 실행 중인 로컬 마리나라에 등록(`--approve`로 승인까지) |
 
 ## 출처와 라이선스
@@ -53,4 +59,6 @@ AI 대사는 설정 화면의 "모델" 칸에서 고른 마리나라 연결로 �
 - 화투 그림(`hwatu-svg/`, `hwatu-art.js`): 위키미디어 공용 [SVG Hwatu](https://commons.wikimedia.org/wiki/Category:SVG_Hwatu) —
   Spenĉjo (Louie Mantia의 하나후다 그림 바탕), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
   이 그림을 고쳐서 배포할 때도 같은 라이선스와 출처를 지켜 주세요.
+- 마작패 그림(`mahjong-svg/`, `mahjong-art.js`): [FluffyStuff/riichi-mahjong-tiles](https://github.com/FluffyStuff/riichi-mahjong-tiles) (Regular),
+  [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) 퍼블릭 도메인.
 - "숫자 타일"은 러미 방식의 타일 게임이며, 특정 상품과는 관계가 없어요.
