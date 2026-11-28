@@ -833,10 +833,12 @@ button.mmg-mj:disabled { cursor: default; filter: brightness(0.82); }
 .mmg-mj-hand { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: center; gap: 2px; padding-top: 6px; }
 .mmg-mj-hand .mmg-mj-melds { margin-left: 12px; }
 /* 손패 14장이 판 너비에 맞춰 줄어들어 한 줄에 들어가게 */
-.mmg-mj-hand > .mmg-mj { width: clamp(20px, 6.2%, 36px); height: auto; aspect-ratio: 3 / 4; }
+.mmg-mj-hand:not(.is-result) > .mmg-mj { width: clamp(20px, 6.2%, 36px); height: auto; aspect-ratio: 3 / 4; }
 .mmg-mj-result { max-width: 460px; color: var(--ink); }
 .mmg-mj-title { font-size: 26px; font-weight: 700; letter-spacing: -1px; }
 .mmg-mj-hand.is-result { padding: 0; }
+.mmg-mj-hand.is-result > .mmg-mj.is-small { width: 27px; height: 36px; }
+.mmg-mj-hand.is-result > .mmg-mj.is-win { margin-left: 6px; }
 .mmg-mj-yaku { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 6px; }
 .mmg-mj-yaku span { padding: 2px 8px; border-radius: 999px; background: var(--soft); font-size: 12px; font-weight: 700; }
 .mmg-mj-points { font-size: 18px; font-weight: 700; color: var(--red); }
@@ -857,8 +859,10 @@ button.mmg-mj:disabled { cursor: default; filter: brightness(0.82); }
   .mmg-mj-river { max-width: none; gap: 1px; }
   .mmg-mj-center { flex: none; padding: 6px 0; }
   .mmg-mj-info { gap: 2px 10px; font-size: 11px; }
-  .mmg-mj-hand > .mmg-mj { width: calc((100% - 12px) / 7); max-width: 48px; }
+  .mmg-mj-hand:not(.is-result) > .mmg-mj { width: calc((100% - 12px) / 7); max-width: 48px; }
   .mmg-mj.is-drawn { margin-left: 0; }
+  .mmg-mj-hand.is-result > .mmg-mj.is-small { width: 21px; height: 28px; }
+  .mmg-mj-hand.is-result > .mmg-mj.is-win { margin-left: 4px; }
   .mmg-mj.is-drawn:not(.is-riichi-ok) { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9), 0 2px 0 rgba(0, 0, 0, 0.35); }
 }
 

@@ -3750,7 +3750,7 @@ function mjResultEl(g, nm) {
       h("div", { class: "mmg-mj-yaku" }, r.yaku.map(([y, han]) => h("span", {}, `${y} ${han >= 13 && r.yakuman ? "역만" : `${han}판`}`))),
       h("div", { class: "mmg-mj-points" }, r.yakuman ? `${r.limit} · ${r.points}점` : `${r.han}판 ${r.fu}부${r.limit ? ` · ${r.limit}` : ""} · ${r.points}점`),
       h("div", { class: "mmg-mj-dora" }, h("span", {}, "도라"), r.doraInd.map((t) => mjTileEl(t, { cls: "is-mini" })),
-        r.uraInd.length ? [h("span", {}, "우라"), r.uraInd.map((t) => mjTileEl(t, { cls: "is-mini" }))] : null),
+        r.uraInd.length ? h("span", {}, "우라") : null, r.uraInd.map((t) => mjTileEl(t, { cls: "is-mini" }))),
     ];
   return h("div", { class: "mmg-suits" }, h("div", { class: "mmg-suits-box mmg-mj-result" }, ...body, deltas,
     h("button", { class: "mmg-pill is-red mmg-hw-big", type: "button", onclick: () => userAct("next") }, last ? "결과 보기" : "다음 국")));
