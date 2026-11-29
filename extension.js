@@ -2254,6 +2254,18 @@ async function api(path, init = {}) {
   }
   return res.json();
 }
+/** 목록 API를 배열로: 예전 마리나라는 배열을 통째로, 2.5.3부터는 한 쪽씩({ items, hasMore }) 준다. */
+async function apiList(path) {
+  const all = [];
+  for (let offset = 0; ;) {
+    const page = await api(`${path}${path.includes("?") ? "&" : "?"}limit=100&offset=${offset}`);
+    if (Array.isArray(page)) return page;
+    const items = Array.isArray(page?.items) ? page.items : [];
+    all.push(...items);
+    if (!page?.hasMore || !items.length) return all;
+    offset += items.length;
+  }
+}
 const wait = (ms) => new Promise((resolve) => marinara.setTimeout(resolve, ms));
 
 const saved = await marinara.storage.get().catch(() => ({}));
@@ -2456,7 +2468,7 @@ async function showSetup() {
   let characters, personas, connections, recentChats, memRooms;
   try {
     [characters, personas, connections, recentChats, memRooms] = await Promise.all([
-      api("/characters"), api("/characters/personas/list"), api("/connections"), api("/chats").catch(() => []),
+      apiList("/characters"), api("/characters/personas/list"), api("/connections"), api("/chats").catch(() => []),
       api("/memory-module/chats").catch(() => []),
     ]);
   } catch (e) {
