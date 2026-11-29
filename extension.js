@@ -2748,6 +2748,9 @@ function addLog(t, text, extra = {}) {
   if (log.length > LOG_LIMIT) log.splice(0, log.length - LOG_LIMIT);
   save();
   renderLog();
+  if (t === "char" && (extra.team === undefined || extra.team === S.teams?.[0])) {
+    showSeatBubble(S.players.findIndex((p) => p.key === extra.who), text, extra.team);
+  }
 }
 
 const gamesPlayed = () => { const r = S.data.rec; return r.w + r.l + r.d; };
@@ -3394,6 +3397,9 @@ function renderPlay() {
     table = h("div", { class: "mmg-table" });
     boardPane = h("div", { class: "mmg-board-pane" }, scoreboard, table);
   }
+  const bubbles = h("div", { class: "mmg-bubbles" });
+  boardPane.append(bubbles);
+  boardPane.addEventListener("pointerdown", () => { if (view?.play?.classList.contains("is-sheet-open")) setSheet(false); }); // 판을 누르면 채팅 시트를 접는다
 
   const list = h("div", { class: "mmg-log" });
   const typing = h("div", { class: "mmg-msg mmg-them mmg-typing", hidden: true });
@@ -3419,10 +3425,17 @@ function renderPlay() {
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
   });
+  input.addEventListener("focus", () => { if (isPhone()) setSheet(true); }); // 키보드가 올라오면 대화도 같이 보이게
+  const peek = h("span", { class: "mmg-sheet-peek" });
+  const unread = h("span", { class: "mmg-sheet-badge", hidden: true });
+  const sheetBar = h("button", {
+    class: "mmg-sheet-bar", type: "button", "aria-label": "채팅 펼치기/접기",
+    onclick: () => setSheet(!view.play.classList.contains("is-sheet-open")),
+  }, h("span", { class: "mmg-sheet-grip" }), h("span", { class: "mmg-sheet-row" }, peek, unread));
   const chatHead = h("div", { class: "mmg-chat-head" },
     opps.length > 1 ? h("div", { class: "mmg-stack" }, opps.map((o) => avatar(o.avatar, o.name, "mmg-chat-img"))) : avatar(opps[0].avatar, opps[0].name, "mmg-chat-img"),
     h("div", { class: "mmg-chat-who" }, h("span", { class: "mmg-chat-name" }, opps.length > 1 ? `단톡방 · ${players.length}명` : opps[0].name), presence));
-  const chat = h("div", { class: "mmg-chat" }, chatHead, list,
+  const chat = h("div", { class: "mmg-chat" }, sheetBar, chatHead, list,
     h("div", { class: "mmg-compose" }, scope, input,
       h("button", { class: "mmg-send", type: "button", title: "전송", "aria-label": "전송", onclick: send }, "↑")));
 
@@ -3440,7 +3453,7 @@ function renderPlay() {
       h("button", { class: "mmg-chip", type: "button", onclick: () => { S = null; cancelInflight(); void showSetup(); } }, "설정")),
     play,
   );
-  view = { canvas, boardWrap, table, list, typing, input, me: meSide, them: themSide, score, turn, stamp, presence, chat };
+  view = { canvas, boardWrap, table, list, typing, input, me: meSide, them: themSide, score, turn, stamp, presence, chat, play, peek, unread, bubbles, sheetSeen: null };
 
   if (canvas) {
     canvas.addEventListener("mousemove", (e) => { const i = cellAt(e); if (i !== hover) { hover = i; drawBoard(); } });
@@ -3452,7 +3465,56 @@ function renderPlay() {
   } else resizeObserver?.disconnect();
   renderLog();
   refresh();
-  input.focus();
+  if (!isPhone()) input.focus(); // 휴대폰에서는 키보드를 바로 띄우지 않는다
+}
+
+// ---------- 휴대폰: 아래 채팅 시트 + 자리 위 말풍선 ----------
+const isPhone = () => !!globalThis.matchMedia?.("(max-width: 820px)").matches;
+function setSheet(open) {
+  if (!view?.play) return;
+  view.play.classList.toggle("is-sheet-open", open);
+  if (open) { view.sheetSeen = null; renderLog(); }
+}
+/** 말풍선을 붙일 자리: 판 위 그 캐릭터 칸, 없으면(오목 등) 위 점수판의 상대 쪽. */
+function seatAnchor(seat) {
+  const name = S.players[seat]?.name;
+  const inTable = view.table && [...view.table.querySelectorAll(".mmg-seat")]
+    .find((el) => el.querySelector(".mmg-seat-name")?.textContent.trim() === name);
+  return inTable ?? view.them;
+}
+const bubbleTimers = new Map();
+/** text가 null이면 "입력 중" 점 세 개. 같은 사람의 이전 말풍선은 바꿔 끼운다. */
+function showSeatBubble(seat, text, team) {
+  if (seat < 1 || !view?.bubbles?.isConnected || !isPhone()) return;
+  const anchor = seatAnchor(seat);
+  if (!anchor) return;
+  view.bubbles.querySelector(`[data-seat="${seat}"]`)?.remove();
+  marinara.clearTimeout(bubbleTimers.get(seat));
+  const pl = S.players[seat];
+  const b = h("button", {
+    class: `mmg-seat-bubble${text == null ? " is-typing" : ""}${team !== undefined ? " is-team" : ""}`,
+    type: "button", "data-seat": String(seat), title: "채팅 열기", onclick: () => setSheet(true),
+  }, text == null ? [h("i"), h("i"), h("i")] : h("span", { class: "mmg-seat-bubble-text" }, h("b", {}, pl.name), " ", text));
+  view.bubbles.append(b);
+  const p = view.bubbles.getBoundingClientRect();
+  const a = anchor.getBoundingClientRect();
+  const cx = a.left + a.width / 2 - p.left;
+  const left = Math.max(6, Math.min(p.width - b.offsetWidth - 6, cx - b.offsetWidth / 2));
+  b.style.left = `${left}px`;
+  let top = a.bottom - p.top + 8;
+  // 먼저 떠 있는 말풍선과 겹치면 그 아래로 내린다
+  for (let moved = true, n = 0; moved && n < 4; n++) {
+    moved = false;
+    for (const o of view.bubbles.children) {
+      if (o === b) continue;
+      const overlapX = left < o.offsetLeft + o.offsetWidth && o.offsetLeft < left + b.offsetWidth;
+      const overlapY = top < o.offsetTop + o.offsetHeight && o.offsetTop < top + b.offsetHeight;
+      if (overlapX && overlapY) { top = o.offsetTop + o.offsetHeight + 6; moved = true; }
+    }
+  }
+  b.style.top = `${Math.min(top, p.height - b.offsetHeight - 6)}px`;
+  b.style.setProperty("--tail", `${Math.max(14, Math.min(b.offsetWidth - 14, cx - left))}px`);
+  if (text != null) bubbleTimers.set(seat, marinara.setTimeout(() => b.remove(), Math.min(9000, 2800 + text.length * 70)));
 }
 
 /** 게임판|채팅 경계선을 드래그(또는 ←→ 키)해서 채팅 폭을 바꾼다. 폭은 저장된다. */
@@ -3515,6 +3577,10 @@ function renderStatus() {
   view.presence.textContent = speaking != null ? `${nm[speaking]} 입력 중…` : busy && cur > 0 ? `${nm[cur]} 고르는 중…` : "온라인";
   view.presence.classList.toggle("is-busy", busy);
   view.typing.hidden = speaking == null;
+  if (view.bubbles) {
+    for (const el of view.bubbles.querySelectorAll(".is-typing")) if (el.dataset.seat !== String(speaking)) el.remove();
+    if (speaking != null && !view.bubbles.querySelector(`[data-seat="${speaking}"]`)) showSeatBubble(speaking, null);
+  }
   if (speaking != null) {
     const pl = S.players[speaking];
     view.typing.replaceChildren(avatar(pl.avatar, pl.name, "mmg-avatar"), h("div", { class: "mmg-bubble" }, h("i"), h("i"), h("i")));
@@ -3558,6 +3624,16 @@ function renderLog() {
       h("div", { class: "mmg-msg-body" }, cont ? null : h("div", { class: "mmg-name" }, pl.name, teamTag), h("div", { class: "mmg-bubble" }, e.text)));
   }), view.typing);
   view.list.scrollTop = view.list.scrollHeight;
+  if (view.peek) {
+    const talk = visible.filter((e) => e.t === "char" || e.t === "user");
+    const last = talk.at(-1);
+    view.peek.textContent = last ? `${last.t === "user" ? "나" : playerOf(last).name}: ${last.text}` : "눌러서 채팅 보기";
+    const heard = talk.filter((e) => e.t === "char").length; // 내가 보낸 말은 안 읽은 수에 넣지 않는다
+    if (view.sheetSeen == null || view.play.classList.contains("is-sheet-open")) view.sheetSeen = heard;
+    const n = heard - view.sheetSeen;
+    view.unread.hidden = n <= 0;
+    view.unread.textContent = n > 9 ? "9+" : String(n);
+  }
 }
 
 // ---------- 카드 테이블 ----------
