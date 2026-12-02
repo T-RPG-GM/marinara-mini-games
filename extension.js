@@ -2312,8 +2312,26 @@ const onKey = (e) => {
 };
 window.addEventListener("keydown", onKey);
 
+// ponytail: 화투·마작 그림(약 2.3MB)은 hwatu-art.js·mahjong-art.js의 함수 안 주석에 JSON으로 들어 있다. 브라우저는 페이지를 열 때
+// 주석을 건너뛰므로 로딩이 가볍고(문자열로 둘 때보다 약 10ms 덜 든다), 처음 그림을 쓸 때 함수 소스(toString)에서 한 번만 꺼낸다.
+// 한계: 주석을 지우는 압축(minify) 도구를 거치면 그림이 사라지고 글자 패로 보인다. Marinara가 확장용 그림 파일을 지원하면 파일로 옮긴다.
+function readArt(source) {
+  if (typeof source !== "function") return null;
+  const text = source.toString();
+  try {
+    return JSON.parse(text.slice(text.indexOf("/*") + 2, text.lastIndexOf("*/")));
+  } catch {
+    return null;
+  }
+}
+const lazyArt = (source) => {
+  let art;
+  return () => (art === undefined ? (art = readArt(source())) : art);
+};
+const hwArt = lazyArt(() => (typeof hwArtSource === "function" ? hwArtSource : null));
+const mjArt = lazyArt(() => (typeof mjArtSource === "function" ? mjArtSource : null));
+
 const mjArtStyle = document.createElement("style");
-if (typeof MJ_ART !== "undefined") mjArtStyle.textContent = `.mmg-mj{background-image:url("${MJ_ART.front}")}.mmg-mj.is-back{background-image:url("${MJ_ART.back}")}`;
 document.head.append(mjArtStyle);
 marinara.onCleanup(() => mjArtStyle.remove());
 
@@ -3677,12 +3695,12 @@ const HW_CREDIT = "화투 그림: Spenĉjo · Louie Mantia, CC BY-SA 4.0 (Wikime
 /** 실제 화투 그림 카드. 점수에 중요한 카드(광·쌍피·홍단·청단·초단·국진)만 작게 표시한다. */
 function hwArtEl(artId, tag, kindClass, o = {}) {
   const cls = `mmg-hw has-art is-${kindClass}${o.cls ? ` ${o.cls}` : ""}`;
-  const kids = [h("img", { class: "mmg-hw-img", src: HW_ART[artId], alt: o.title ?? "", draggable: "false" }), tag ? h("span", { class: "mmg-hw-tag" }, tag) : null];
+  const kids = [h("img", { class: "mmg-hw-img", src: hwArt()[artId], alt: o.title ?? "", draggable: "false" }), tag ? h("span", { class: "mmg-hw-tag" }, tag) : null];
   return o.onclick
     ? h("button", { class: cls, type: "button", title: o.title, onclick: o.onclick }, ...kids)
     : h("div", { class: cls, title: o.title }, ...kids);
 }
-const hasArt = (id) => typeof HW_ART !== "undefined" && !!HW_ART[id];
+const hasArt = (id) => !!hwArt()?.[id];
 function hwCardEl(id, o = {}) {
   const c = HW.get(id);
   if (hasArt(id)) {
@@ -3816,8 +3834,10 @@ let mjRiichiMode = false;
 function mjTileEl(t, o = {}) {
   const k = typeof t === "number" && o.kind ? t : mjK(t);
   const cls = `mmg-mj${o.back ? " is-back" : ""}${o.cls ? ` ${o.cls}` : ""}`;
-  const kids = o.back || typeof MJ_ART === "undefined" ? [o.back ? null : h("span", { class: "mmg-mj-text" }, mjName(k))]
-    : [h("img", { class: "mmg-mj-img", src: MJ_ART.faces[k], alt: mjName(k), draggable: "false" })];
+  const art = mjArt();
+  if (art && !mjArtStyle.textContent) mjArtStyle.textContent = `.mmg-mj{background-image:url("${art.front}")}.mmg-mj.is-back{background-image:url("${art.back}")}`;
+  const kids = o.back || !art ? [o.back ? null : h("span", { class: "mmg-mj-text" }, mjName(k))]
+    : [h("img", { class: "mmg-mj-img", src: art.faces[k], alt: mjName(k), draggable: "false" })];
   return o.onclick
     ? h("button", { class: cls, type: "button", title: mjName(k), onclick: o.onclick, disabled: o.disabled }, ...kids)
     : h("div", { class: cls, title: o.back ? "" : mjName(k) }, ...kids);

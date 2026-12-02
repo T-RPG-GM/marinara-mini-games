@@ -57,9 +57,11 @@ for (const [id, file] of Object.entries(map)) {
   out[id] = `data:image/svg+xml,${quoted.replace(/%(?!22)/g, "%25").replace(/#/g, "%23").replace(/</g, "%3C").replace(/>/g, "%3E").replace(/[\r\n\t]+/g, " ")}`;
 }
 if (Object.keys(out).length !== 48) throw new Error(`카드 수가 48이 아님: ${Object.keys(out).length}`);
+// 그림 JSON은 함수 안 주석에 넣는다. 페이지를 열 때 브라우저는 주석을 건너뛰고, 게임이 처음 그림을 쓸 때 extension.js의 readArt()가 꺼낸다.
+// 주석이 끝나지 않게 */ 는 JSON 이스케이프(*\/)로 바꾼다.
 const js = `// 화투 그림: 위키미디어 공용 "SVG Hwatu" — Spenĉjo(Louie Mantia의 하나후다 그림 바탕), CC BY-SA 4.0.
 // https://commons.wikimedia.org/wiki/Category:SVG_Hwatu · build-hwatu-art.cjs가 만든 파일이니 직접 고치지 말 것.
-const HW_ART = ${JSON.stringify(out)};
+function hwArtSource() {/*${JSON.stringify(out).replace(/\*\//g, "*\\/")}*/}
 `;
 fs.writeFileSync(path.join(__dirname, "hwatu-art.js"), js);
 console.log(`hwatu-art.js: ${Object.keys(out).length}장, 원본 ${(raw / 1024).toFixed(0)}KB → ${(small / 1024).toFixed(0)}KB (파일 ${(js.length / 1024).toFixed(0)}KB)`);

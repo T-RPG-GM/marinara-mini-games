@@ -40,9 +40,10 @@ const read = (name) => {
   return dataUri(min);
 };
 const art = { front: read("Front"), back: read("Back"), faces: faces.map(read) };
+// 그림 JSON은 함수 안 주석에 넣는다(build-hwatu-art.cjs와 같은 방식, extension.js의 readArt()가 처음 쓸 때 꺼낸다).
 const js = `// 마작패 그림: FluffyStuff/riichi-mahjong-tiles (Regular), CC0 1.0 퍼블릭 도메인.
 // https://github.com/FluffyStuff/riichi-mahjong-tiles · build-mahjong-art.cjs가 만든 파일이니 직접 고치지 말 것.
-const MJ_ART = ${JSON.stringify(art)};
+function mjArtSource() {/*${JSON.stringify(art).replace(/\*\//g, "*\\/")}*/}
 `;
 fs.writeFileSync(path.join(__dirname, "mahjong-art.js"), js);
 console.log(`mahjong-art.js: 무늬 ${art.faces.length}종 + 앞·뒷면, 원본 ${(raw / 1024).toFixed(0)}KB → ${(small / 1024).toFixed(0)}KB (파일 ${(js.length / 1024).toFixed(0)}KB)`);
