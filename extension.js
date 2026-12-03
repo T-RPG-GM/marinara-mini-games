@@ -2917,10 +2917,27 @@ function queueTurnReaction() {
     }
   }
   if (req) S.queue.push({ ...req, light: true });
-  if (S.kind === "tiles" && S.teams) askTeammateIdea();
+  if (S.kind === "tiles" && S.teams) askTeammateIdea(true);
 }
 
 const CONSULT_MS = 20000;
+const TEAM_TALK_EVERY = 3; // 팀 작전 얘기(의견 묻기·먼저 제안하기)는 같은 자리 차례로 최소 이만큼 띄운다
+/** 숫자 타일 팀전: 이 얘기를 최근 몇 바퀴 안에 꺼냈으면 false, 아니면 지금 꺼낸 걸로 적고 true. */
+function claimTeamTalk(g, key) {
+  const last = (g.teamTalk ??= {})[key];
+  if (last !== undefined && g.moves - last < TEAM_TALK_EVERY * g.n) return false;
+  g.teamTalk[key] = g.moves;
+  return true;
+}
+/** 팀원(캐릭터) 차례에 의견을 물을 만한가: 다 터는 수가 아니고, 갈래가 진짜 있고(다른 내기가 둘이거나 첫 내리기), 최근에 안 물었을 때만. */
+function worthConsulting(g, p, cands) {
+  const best = cands.find((c) => c.id === "A");
+  if (!best) return false; // 낼 게 없으면 가져올 수밖에
+  const prev = new Set(g.table.flat());
+  if (JSON.parse(best.action.slice(5)).flat().filter((x) => !prev.has(x)).length >= g.racks[p].length) return false;
+  if (g.opened[p] && !cands.some((c) => c.id === "B")) return false;
+  return claimTeamTalk(g, `consult:${p}`);
+}
 /** 팀원(캐릭터) 차례: 후보를 설명하고 내 의견을 팀 귓속말로 기다렸다가, 반영해서 둔다. */
 async function consultTurn(p, cands) {
   const session = S;
@@ -2967,14 +2984,15 @@ async function consultTurn(p, cands) {
   save();
 }
 
-/** 내 차례: 팀원 캐릭터가 내 타일을 같이 보고 구체적인 수를 제안한다. */
-function askTeammateIdea() {
+/** 내 차례: 팀원 캐릭터가 내 타일을 같이 보고 구체적인 수를 제안한다. auto(차례가 올 때 저절로)면 낼 게 있을 때 몇 바퀴에 한 번만. */
+function askTeammateIdea(auto = false) {
   if (!S || S.kind !== "tiles" || !S.teams) return;
   const mates = aiSeats().filter((s2) => S.teams[s2] === S.teams[0]);
   if (!mates.length || S.queue.some((q) => q.idea)) return;
   const g = S.data.game;
   const nm = names();
   const opts = tlOptions(g, 0, "hard").filter((o) => o.action !== "draw");
+  if (auto && (!opts.length || !claimTeamTalk(g, "idea"))) return;
   S.queue.push({
     seat: mates[0], idea: true,
     task: `지금 ${nm[0]} 차례다. ${nm[0]}의 타일: ${tlRackText(g.racks[0])}${g.opened[0] ? "" : " (첫 내리기 전이라 내 타일만으로 30점 이상 필요)"}. 같이 머리를 쥐어짜서 어떻게 낼지 team으로 구체적으로 제안해라(어떤 조합을 내고 어디에 붙일지, 아니면 모아둘지). ${opts.length ? `참고로 계산해 본 수: ${opts.map((o) => o.label).join(" / ")}` : "계산해 보니 지금은 낼 수 있는 조합이 없다."}`,
@@ -3000,14 +3018,15 @@ async function aiTurn(p) {
   }
   let id;
   let said = null;
-  if (M.consult && session.teams && session.teams[p] === session.teams[0]) {
+  const mate = M.consult && session.teams && session.teams[p] === session.teams[0];
+  if (mate) {
     const cands = M.candidates(g, p, session.difficulty);
-    if (cands.length > 1) { await consultTurn(p, cands); return; }
+    if (worthConsulting(g, p, cands)) { await consultTurn(p, cands); return; }
   }
   if (session.mode === "think" && M.thinkable(g, p)) {
     const cands = M.candidates(g, p, session.difficulty);
     try {
-      said = await ask(p, "네 차례다. 아래 후보 중 하나를 골라 move에 id를 그대로 적어라.", cands);
+      said = await ask(p, `네 차례다. 아래 후보 중 하나를 골라 move에 id를 그대로 적어라.${mate ? ` 이번엔 ${nm[0]}에게 묻지 말고 네가 정해서 둬라.` : ""}`, cands);
       const chosen = cands.find((c) => c.id === said.move) ?? cands[0];
       id = chosen.action ?? chosen.id;
     } catch (e) {
